@@ -79,9 +79,9 @@
     border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.08);
   }
   .login-logo {
-    display: block; max-height: 64px; max-width: 180px; margin: 0 auto 12px; object-fit: contain;
+    display: block; max-height: 56px; max-width: 180px; margin: 0 0 12px 0; object-fit: contain;
   }
-  .login-box h2 { text-align: center; margin-bottom: 20px; color: #1e293b; }
+  .login-box h2 { text-align: left; margin-bottom: 20px; color: #1e293b; }
   .login-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: 13px; color: #475569; }
   .login-field input {
     padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px;
@@ -100,13 +100,13 @@
   <div id="loginView" class="login-wrapper">
     <div id="loginBox" class="login-box">
       <img src="/logo.png" alt="Logo Mission Print" class="login-logo" onerror="this.style.display='none'">
-      <div class="login-field">
-        <label for="loginUser">Username / Email</label>
-        <input type="text" id="loginUser" placeholder="Masukkan username atau email" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <div class="login-field">
+        <label for="loginUser">Username</label>
+        <input type="text" id="loginUser" placeholder="Masukkan username anda" autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
       <div class="login-field">
         <label for="loginPass">Password</label>
-        <input type="text" id="loginPass" class="pass-mask" placeholder="Masukkan password" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <input type="text" id="loginPass" class="pass-mask" placeholder="Masukkan password anda" autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
       <button type="button" id="loginBtn" class="btn-primary">Masuk</button>
       <div id="loginMsg" class="message"></div>
