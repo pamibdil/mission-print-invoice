@@ -87,6 +87,11 @@
     padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px;
   }
   .login-field input:focus { outline: none; border-color: #4f46e5; }
+  /* Menyamarkan teks password tanpa memicu pop-up simpan sandi Google Chrome */
+  .pass-mask {
+    -webkit-text-security: disc;
+    text-security: disc;
+  }
   .login-box button { width: 100%; margin-top: 6px; }
 </style>
 </head>
@@ -94,19 +99,19 @@
 
   <!-- ===== HALAMAN LOGIN ===== -->
   <div id="loginView" class="login-wrapper">
-    <form id="loginForm" class="login-box" autocomplete="off">
-      <img src="/logo.png" alt="Logo Mission Print" class="login-logo" onerror="this.style.display='none'"
+    <div id="loginBox" class="login-box">
+      <img src="/logo.png" alt="Logo Mission Print" class="login-logo" onerror="this.style.display='none'">
       <div class="login-field">
         <label for="loginUser">Username / Email</label>
-        <input type="text" id="loginUser" name="mp_user_field" placeholder="Masukkan username atau email" autocomplete="off" autocapitalize="none" spellcheck="false" readonly onfocus="this.removeAttribute('readonly');" required>
+        <input type="text" id="loginUser" placeholder="Masukkan username atau email" autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
       <div class="login-field">
         <label for="loginPass">Password</label>
-        <input type="password" id="loginPass" name="mp_pass_field" placeholder="Masukkan password" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly');" required>
+        <input type="text" id="loginPass" class="pass-mask" placeholder="Masukkan password" autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
-      <button type="submit" id="loginBtn" class="btn-primary">Masuk</button>
+      <button type="button" id="loginBtn" class="btn-primary">Masuk</button>
       <div id="loginMsg" class="message"></div>
-    </form>
+    </div>
   </div>
 
   <!-- ===== APLIKASI UTAMA (TERKUNCI SEBELUM LOGIN) ===== -->
@@ -200,12 +205,8 @@ const clearToken = () => {
 };
 
 function resetLoginInputs() {
-  const userEl = document.getElementById('loginUser');
-  const passEl = document.getElementById('loginPass');
-  userEl.value = '';
-  passEl.value = '';
-  userEl.setAttribute('readonly', 'readonly');
-  passEl.setAttribute('readonly', 'readonly');
+  document.getElementById('loginUser').value = '';
+  document.getElementById('loginPass').value = '';
 }
 
 async function authFetch(url, options = {}) {
@@ -233,8 +234,7 @@ function showAppScreen() {
   document.getElementById('appView').classList.remove('hidden');
 }
 
-document.getElementById('loginForm').onsubmit = async (e) => {
-  e.preventDefault();
+async function handleLogin() {
   const loginMsg = document.getElementById('loginMsg');
   const loginBtn = document.getElementById('loginBtn');
   loginMsg.className = 'message';
@@ -242,6 +242,12 @@ document.getElementById('loginForm').onsubmit = async (e) => {
 
   const username = document.getElementById('loginUser').value.trim();
   const password = document.getElementById('loginPass').value;
+
+  if (!username || !password) {
+    loginMsg.textContent = 'Username dan password wajib diisi.';
+    loginMsg.className = 'message error';
+    return;
+  }
 
   loginBtn.disabled = true;
   loginBtn.textContent = 'Memeriksa...';
@@ -266,7 +272,17 @@ document.getElementById('loginForm').onsubmit = async (e) => {
     loginBtn.disabled = false;
     loginBtn.textContent = 'Masuk';
   }
-};
+}
+
+document.getElementById('loginBtn').onclick = handleLogin;
+
+// Izinkan tekan tombol Enter di kolom username atau password untuk login
+document.getElementById('loginUser').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') handleLogin();
+});
+document.getElementById('loginPass').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') handleLogin();
+});
 
 document.getElementById('logoutBtn').onclick = () => {
   clearToken();
