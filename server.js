@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const { db, initDb } = require('./db');
 const config = require('./config');
@@ -10,6 +11,95 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ===== KONFIGURASI LOGIN & TOKEN =====
+const AUTH_SECRET = process.env.AUTH_SECRET || process.env.TURSO_AUTH_TOKEN || 'mission-print-secret-key-2026';
+
+function getAllowedUsers() {
+  // Default: admin:josjis (bisa ditambah lewat Vercel Env ALLOWED_USERS)
+  const raw = process.env.ALLOWED_USERS || 'admin:josjis';
+  const users = {};
+  raw.split(',').forEach(entry => {
+    const idx = entry.indexOf(':');
+    if (idx > 0) {
+      const user = entry.slice(0, idx).trim().toLowerCase();
+      const pass = entry.slice(idx + 1).trim();
+      if (user && pass) users[user] = pass;
+    }
+  });
+  return users;
+}
+
+function createToken(username) {
+  const payload = JSON.stringify({
+    username,
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000 // Berlaku 7 hari
+  });
+  const encoded = Buffer.from(payload).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [encoded, sig] = token.split('.');
+  const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(encoded).digest('base64url');
+  if (sig !== expectedSig) return null;
+
+  try {
+    const data = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!data.exp || Date.now() > data.exp) return null;
+    const allowed = getAllowedUsers();
+    if (!allowed[data.username]) return null;
+    return data.username;
+  } catch {
+    return null;
+  }
+}
+
+function extractToken(req) {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  if (req.query && req.query.token) {
+    return String(req.query.token).trim();
+  }
+  return null;
+}
+
+// Middleware Proteksi API
+function requireAuth(req, res, next) {
+  const token = extractToken(req);
+  const username = verifyToken(token);
+  if (!username) {
+    return res.status(401).json({ error: 'Sesi habis atau belum login. Silakan login terlebih dahulu.' });
+  }
+  req.username = username;
+  next();
+}
+
+// ===== API LOGIN & CEK SESI =====
+app.post('/api/login', (req, res) => {
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '').trim();
+
+  if (!username || !password) {
+    return res.status(400).json({ error: 'Username dan password wajib diisi.' });
+  }
+
+  const allowed = getAllowedUsers();
+  if (!allowed[username] || allowed[username] !== password) {
+    return res.status(401).json({ error: 'Username atau password salah.' });
+  }
+
+  const token = createToken(username);
+  res.json({ token, username });
+});
+
+app.get('/api/me', requireAuth, (req, res) => {
+  res.json({ username: req.username });
+});
 
 // ===== TERBILANG =====
 function terbilang(n) {
@@ -43,6 +133,12 @@ function formatTanggalIndo(dateStr) {
   return dateStr;
 }
 
+// Helper format nomor invoice: ubah awalan INV- menjadi Cetak Ke-
+function formatNomorCetak(numStr) {
+  if (!numStr) return 'Cetak Ke-001';
+  return String(numStr).replace(/^INV-/i, 'Cetak Ke-');
+}
+
 // Helper mencari file gambar di folder public / root
 function findAssetFile(regexPattern) {
   const searchDirs = [
@@ -61,8 +157,8 @@ function findAssetFile(regexPattern) {
   return null;
 }
 
-// ===== API CONFIG =====
-app.get('/api/config', (req, res) => {
+// ===== API CONFIG (TERPROTEKSI LOGIN) =====
+app.get('/api/config', requireAuth, (req, res) => {
   try {
     res.json({
       store: config.store || {},
@@ -73,12 +169,13 @@ app.get('/api/config', (req, res) => {
   }
 });
 
-// ===== API SIMPAN INVOICE =====
-app.post('/api/invoices', async (req, res) => {
+// ===== API SIMPAN INVOICE (TERPROTEKSI LOGIN) =====
+app.post('/api/invoices', requireAuth, async (req, res) => {
   const { number, date, items } = req.body;
   if (!number || !date || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Data tidak lengkap' });
   }
+  const formattedNumber = formatNomorCetak(number);
   const svcMap = Object.fromEntries(config.services.map(s => [s.code, s]));
   let total = 0;
   let cleanItems;
@@ -107,7 +204,7 @@ app.post('/api/invoices', async (req, res) => {
   try {
     const invResult = await db.execute({
       sql: 'INSERT INTO invoices (number, date, total, terbilang) VALUES (?, ?, ?, ?)',
-      args: [number, date, total, terbilangText]
+      args: [formattedNumber, date, total, terbilangText]
     });
     const invId = Number(invResult.lastInsertRowid);
 
@@ -124,18 +221,22 @@ app.post('/api/invoices', async (req, res) => {
   }
 });
 
-// ===== API LIST =====
-app.get('/api/invoices', async (req, res) => {
+// ===== API LIST (TERPROTEKSI LOGIN) =====
+app.get('/api/invoices', requireAuth, async (req, res) => {
   try {
     const result = await db.execute('SELECT id, number, date, total, created_at FROM invoices ORDER BY id DESC');
-    res.json(result.rows);
+    const rows = result.rows.map(r => ({
+      ...r,
+      number: formatNomorCetak(r.number)
+    }));
+    res.json(rows);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 
-// ===== API HAPUS =====
-app.delete('/api/invoices/:id', async (req, res) => {
+// ===== API HAPUS (TERPROTEKSI LOGIN) =====
+app.delete('/api/invoices/:id', requireAuth, async (req, res) => {
   const id = parseInt(req.params.id);
   try {
     await db.execute({ sql: 'DELETE FROM invoice_items WHERE invoice_id = ?', args: [id] });
@@ -146,8 +247,8 @@ app.delete('/api/invoices/:id', async (req, res) => {
   }
 });
 
-// ===== API PDF =====
-app.get('/api/invoices/:id/pdf', async (req, res) => {
+// ===== API PDF (TERPROTEKSI LOGIN) =====
+app.get('/api/invoices/:id/pdf', requireAuth, async (req, res) => {
   const id = parseInt(req.params.id);
 
   let inv, items;
@@ -225,12 +326,13 @@ app.get('/api/invoices/:id/pdf', async (req, res) => {
     y -= 52;
     page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 1, color: rgb(0, 0, 0) });
 
-    // Judul & info (Tanggal format DD-MM-YYYY)
+    // Judul & info
+    const displayNo = formatNomorCetak(inv.number);
     y -= 13;
     page.drawText('INVOICE', { x: margin, y, size: 10, font: fontBold });
-    page.drawText('No: ' + inv.number, { x: width - margin - 88, y, size: 7, font });
+    page.drawText('No: ' + displayNo, { x: width - margin - 105, y, size: 7, font });
     y -= 9;
-    page.drawText('Tanggal: ' + formatTanggalIndo(inv.date), { x: width - margin - 88, y, size: 7, font });
+    page.drawText('Tanggal: ' + formatTanggalIndo(inv.date), { x: width - margin - 105, y, size: 7, font });
 
     // Kolom tabel
     y -= 13;
@@ -278,7 +380,7 @@ app.get('/api/invoices/:id/pdf', async (req, res) => {
     page.drawText('Grand Total:', { x: colHarga, y, size: 8, font: fontBold });
     page.drawText('Rp ' + fmt(inv.total), { x: colSub - 8, y, size: 8, font: fontBold });
 
-    // Terbilang (dibatasi lebarnya agar tidak menabrak QRIS di kanan bawah)
+    // Terbilang
     y -= 14;
     page.drawText('Terbilang:', { x: margin, y, size: 6.5, font: fontBold });
     y -= 8;
@@ -351,8 +453,9 @@ app.get('/api/invoices/:id/pdf', async (req, res) => {
     });
 
     const pdfBytes = await pdfDoc.save();
+    const safeFilename = displayNo.replace(/\s+/g, '-');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="Invoice-${inv.number}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="Invoice-${safeFilename}.pdf"`);
     res.send(Buffer.from(pdfBytes));
   } catch (err) {
     console.error('Gagal membuat PDF:', err);
