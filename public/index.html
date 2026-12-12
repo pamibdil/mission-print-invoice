@@ -87,7 +87,6 @@
     padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px;
   }
   .login-field input:focus { outline: none; border-color: #4f46e5; }
-  /* Menyamarkan teks password tanpa memicu pop-up simpan sandi Google Chrome */
   .pass-mask {
     -webkit-text-security: disc;
     text-security: disc;
@@ -101,6 +100,7 @@
   <div id="loginView" class="login-wrapper">
     <div id="loginBox" class="login-box">
       <img src="/logo.png" alt="Logo Mission Print" class="login-logo" onerror="this.style.display='none'">
+      <h2>Mission Print</h2>
       <div class="login-field">
         <label for="loginUser">Username / Email</label>
         <input type="text" id="loginUser" placeholder="Masukkan username atau email" autocomplete="off" autocapitalize="none" spellcheck="false">
@@ -195,13 +195,14 @@
   </div>
 
 <script>
-// ========== AUTH & FETCH HELPER ==========
-const TOKEN_KEY = 'mp_auth_token';
-const getToken = () => sessionStorage.getItem(TOKEN_KEY) || '';
-const setToken = (t) => sessionStorage.setItem(TOKEN_KEY, t);
+// ========== AUTH & FETCH HELPER (MEMORI ONLY - AUTO LOGOUT SAAT REFRESH) ==========
+let currentToken = '';
+const getToken = () => currentToken;
+const setToken = (t) => { currentToken = t; };
 const clearToken = () => {
-  sessionStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(TOKEN_KEY);
+  currentToken = '';
+  sessionStorage.removeItem('mp_auth_token');
+  localStorage.removeItem('mp_auth_token');
 };
 
 function resetLoginInputs() {
@@ -276,7 +277,6 @@ async function handleLogin() {
 
 document.getElementById('loginBtn').onclick = handleLogin;
 
-// Izinkan tekan tombol Enter di kolom username atau password untuk login
 document.getElementById('loginUser').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') handleLogin();
 });
@@ -502,26 +502,8 @@ async function loadHistory() {
 
 // ========== INIT ==========
 document.getElementById('invoiceDate').valueAsDate = new Date();
-localStorage.removeItem(TOKEN_KEY);
-
-(async function initApp() {
-  resetLoginInputs();
-  if (!getToken()) {
-    showLoginScreen();
-    return;
-  }
-  try {
-    const res = await fetch('/api/me', {
-      headers: { 'Authorization': 'Bearer ' + getToken() }
-    });
-    if (!res.ok) throw new Error('Belum login');
-    showAppScreen();
-    await loadServices();
-  } catch {
-    clearToken();
-    showLoginScreen();
-  }
-})();
+clearToken();
+showLoginScreen();
 </script>
 </body>
 </html>
