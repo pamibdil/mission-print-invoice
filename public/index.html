@@ -326,7 +326,7 @@ function terbilangRupiah(n) {
   return t.charAt(0).toUpperCase() + t.slice(1) + ' rupiah';
 }
 
-// ========== MEMORI NOMOR INVOICE TERAKHIR ==========
+// ========== MEMORI NOMOR INVOICE BERIKUTNYA ==========
 async function updateLastInvoiceHint() {
   const hintEl = document.getElementById('lastInvoiceHint');
   const inputEl = document.getElementById('invoiceNumber');
@@ -334,7 +334,7 @@ async function updateLastInvoiceHint() {
     const res = await authFetch('/api/invoices');
     const rows = await res.json();
     if (!Array.isArray(rows) || rows.length === 0) {
-      hintEl.textContent = 'Belum ada invoice sebelumnya (mulai dari INV-001)';
+      hintEl.textContent = 'Nomor berikutnya: INV-001';
       inputEl.placeholder = 'INV-001';
       return;
     }
@@ -343,17 +343,15 @@ async function updateLastInvoiceHint() {
     const lastNumOnly = formatNomorSaja(lastRow.number);
 
     const matchDigits = lastNumOnly.match(/(\d+)$/);
-    let nextSuggestion = '';
     if (matchDigits) {
       const numStr = matchDigits[1];
       const nextVal = String(parseInt(numStr, 10) + 1).padStart(numStr.length, '0');
-      nextSuggestion = `INV-${nextVal}`;
+      const nextSuggestion = `INV-${nextVal}`;
       inputEl.placeholder = nextSuggestion;
+      hintEl.textContent = `Nomor berikutnya: ${nextSuggestion}`;
+    } else {
+      hintEl.textContent = '';
     }
-
-    hintEl.textContent = nextSuggestion
-      ? `Nomor terakhir: ${lastNumOnly} (berikutnya: ${nextSuggestion})`
-      : `Nomor terakhir: ${lastNumOnly}`;
   } catch {
     hintEl.textContent = '';
   }
