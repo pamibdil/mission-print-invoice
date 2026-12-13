@@ -80,9 +80,8 @@
     border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.08);
   }
   .login-logo {
-    display: block; max-height: 56px; max-width: 180px; margin: 0 0 12px 0; object-fit: contain;
+    display: block; max-height: 56px; max-width: 180px; margin: 0 0 18px 0; object-fit: contain;
   }
-  .login-box h2 { text-align: left; margin-bottom: 20px; color: #1e293b; }
   .login-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: 13px; color: #475569; }
   .login-field input {
     padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px;
@@ -101,7 +100,7 @@
   <div id="loginView" class="login-wrapper">
     <div id="loginBox" class="login-box">
       <img src="/logo.png" alt="Logo Mission Print" class="login-logo" onerror="this.style.display='none'">
-        <div class="login-field">
+      <div class="login-field">
         <label for="loginUser">Username</label>
         <input type="text" id="loginUser" placeholder="Masukkan username" autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
@@ -343,7 +342,6 @@ async function updateLastInvoiceHint() {
     const lastRow = rows[rows.length - 1];
     const lastNumOnly = formatNomorSaja(lastRow.number);
 
-    // Hitung saran nomor berikutnya (misal 014 -> INV-015)
     const matchDigits = lastNumOnly.match(/(\d+)$/);
     let nextSuggestion = '';
     if (matchDigits) {
@@ -472,11 +470,9 @@ document.getElementById('saveBtn').onclick = async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Gagal simpan');
 
-    // Download PDF dengan token sesi
     window.location.href = `/api/invoices/${data.id}/pdf?token=${encodeURIComponent(getToken())}`;
 
     showMsg('Invoice tersimpan. PDF sedang diunduh.', 'success');
-    // Reset form & perbarui petunjuk nomor terakhir
     setTimeout(() => {
       tbody.innerHTML = '';
       addRow();
@@ -507,10 +503,62 @@ async function loadHistory() {
     const historyGrandTotal = document.getElementById('historyGrandTotal');
     const totalTxCount = document.getElementById('totalTxCount');
 
-    // Urutkan riwayat berdasarkan nomor (001, 002, ..., 011, dst.)
     rows.sort((a, b) => String(a.number).localeCompare(String(b.number), 'id', { numeric: true }));
 
     body.innerHTML = '';
 
-    // Hitung Grand Total Pemasukan dari seluruh riwayat
-    const totalPemasukan = rows.reduce((sum, r) => sum + (Number(r.total) || 0),
+    const totalPemasukan = rows.reduce((sum, r) => sum + (Number(r.total) || 0), 0);
+    historyGrandTotal.textContent = fmt(totalPemasukan);
+    totalTxCount.textContent = `${rows.length} transaksi tersimpan`;
+
+    if (rows.length === 0) { empty.classList.remove('hidden'); return; }
+    empty.classList.add('hidden');
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${formatNomorSaja(r.number)}</td>
+        <td>${formatTanggalIndo(r.date)}</td>
+        <td>${fmt(r.total)}</td>
+        <td class="actions-cell">
+          <a class="btn-download" href="/api/invoices/${r.id}/pdf?token=${encodeURIComponent(getToken())}">Download PDF</a>
+          <button class="btn-delete" data-id="${r.id}">Hapus</button>
+        </td>
+      `;
+      tr.querySelector('.btn-delete').onclick = async () => {
+        if (!confirm('Hapus invoice ' + r.number + '?')) return;
+        await authFetch('/api/invoices/' + r.id, { method: 'DELETE' });
+        loadHistory();
+        updateLastInvoiceHint();
+      };
+      body.appendChild(tr);
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+// ========== INIT (CEK SESI LOGIN SAAT HALAMAN DIBUKA / DIREFRESH) ==========
+document.getElementById('invoiceDate').valueAsDate = new Date();
+
+(async function initApp() {
+  resetLoginInputs();
+  if (!getToken()) {
+    showLoginScreen();
+    return;
+  }
+  try {
+    const res = await fetch('/api/me', {
+      headers: { 'Authorization': 'Bearer ' + getToken() }
+    });
+    if (!res.ok) throw new Error('Belum login');
+    showAppScreen();
+    await loadServices();
+    await updateLastInvoiceHint();
+  } catch {
+    clearToken();
+    showLoginScreen();
+  }
+})();
+</script>
+</body>
+</html>
