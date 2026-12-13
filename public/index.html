@@ -25,6 +25,7 @@
   .form-row { display: flex; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
   .form-row label { flex: 1; display: flex; flex-direction: column; font-size: 13px; color: #475569; gap: 6px; min-width: 200px; }
   .form-row input { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+  .hint-text { font-size: 12px; color: #4f46e5; font-weight: 500; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; vertical-align: middle; }
   th { background: #f1f5f9; font-weight: 600; }
@@ -102,11 +103,11 @@
       <img src="/logo.png" alt="Logo Mission Print" class="login-logo" onerror="this.style.display='none'">
         <div class="login-field">
         <label for="loginUser">Username</label>
-        <input type="text" id="loginUser" placeholder="Masukkan username anda" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <input type="text" id="loginUser" placeholder="Masukkan username" autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
       <div class="login-field">
         <label for="loginPass">Password</label>
-        <input type="text" id="loginPass" class="pass-mask" placeholder="Masukkan password anda" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <input type="text" id="loginPass" class="pass-mask" placeholder="Masukkan password" autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
       <button type="button" id="loginBtn" class="btn-primary">Masuk</button>
       <div id="loginMsg" class="message"></div>
@@ -129,7 +130,8 @@
       <h2>Buat Invoice Baru</h2>
       <div class="form-row">
         <label>Nomor Invoice
-          <input type="text" id="invoiceNumber" placeholder="Cetak Ke-001" autocomplete="off">
+          <input type="text" id="invoiceNumber" placeholder="INV-001" autocomplete="off">
+          <span id="lastInvoiceHint" class="hint-text">Memuat riwayat nomor...</span>
         </label>
         <label>Tanggal
           <input type="date" id="invoiceDate">
@@ -194,14 +196,13 @@
   </div>
 
 <script>
-// ========== AUTH & FETCH HELPER (MEMORI ONLY - AUTO LOGOUT SAAT REFRESH) ==========
-let currentToken = '';
-const getToken = () => currentToken;
-const setToken = (t) => { currentToken = t; };
+// ========== AUTH & FETCH HELPER (TETAP LOGIN SAAT REFRESH) ==========
+const TOKEN_KEY = 'mp_auth_token';
+const getToken = () => localStorage.getItem(TOKEN_KEY) || '';
+const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
 const clearToken = () => {
-  currentToken = '';
-  sessionStorage.removeItem('mp_auth_token');
-  localStorage.removeItem('mp_auth_token');
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
 };
 
 function resetLoginInputs() {
@@ -265,6 +266,7 @@ async function handleLogin() {
     resetLoginInputs();
     showAppScreen();
     if (services.length === 0) await loadServices();
+    await updateLastInvoiceHint();
   } catch (err) {
     loginMsg.textContent = err.message;
     loginMsg.className = 'message error';
@@ -301,6 +303,11 @@ function formatTanggalIndo(dateStr) {
   return dateStr;
 }
 
+function formatNomorSaja(numStr) {
+  if (!numStr) return '-';
+  return String(numStr).replace(/^(Cetak\s*Ke-|INV-)\s*/i, '');
+}
+
 function terbilang(n) {
   n = Math.floor(Math.abs(n));
   const s = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
@@ -320,6 +327,40 @@ function terbilangRupiah(n) {
   return t.charAt(0).toUpperCase() + t.slice(1) + ' rupiah';
 }
 
+// ========== MEMORI NOMOR INVOICE TERAKHIR ==========
+async function updateLastInvoiceHint() {
+  const hintEl = document.getElementById('lastInvoiceHint');
+  const inputEl = document.getElementById('invoiceNumber');
+  try {
+    const res = await authFetch('/api/invoices');
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) {
+      hintEl.textContent = 'Belum ada invoice sebelumnya (mulai dari INV-001)';
+      inputEl.placeholder = 'INV-001';
+      return;
+    }
+    rows.sort((a, b) => String(a.number).localeCompare(String(b.number), 'id', { numeric: true }));
+    const lastRow = rows[rows.length - 1];
+    const lastNumOnly = formatNomorSaja(lastRow.number);
+
+    // Hitung saran nomor berikutnya (misal 014 -> INV-015)
+    const matchDigits = lastNumOnly.match(/(\d+)$/);
+    let nextSuggestion = '';
+    if (matchDigits) {
+      const numStr = matchDigits[1];
+      const nextVal = String(parseInt(numStr, 10) + 1).padStart(numStr.length, '0');
+      nextSuggestion = `INV-${nextVal}`;
+      inputEl.placeholder = nextSuggestion;
+    }
+
+    hintEl.textContent = nextSuggestion
+      ? `Nomor terakhir: ${lastNumOnly} (berikutnya: ${nextSuggestion})`
+      : `Nomor terakhir: ${lastNumOnly}`;
+  } catch {
+    hintEl.textContent = '';
+  }
+}
+
 // ========== TAB SWITCH ==========
 const tabForm = document.getElementById('tabForm');
 const tabHistory = document.getElementById('tabHistory');
@@ -329,6 +370,7 @@ const viewHistory = document.getElementById('viewHistory');
 tabForm.onclick = () => {
   tabForm.classList.add('active'); tabHistory.classList.remove('active');
   viewForm.classList.remove('hidden'); viewHistory.classList.add('hidden');
+  updateLastInvoiceHint();
 };
 tabHistory.onclick = () => {
   tabHistory.classList.add('active'); tabForm.classList.remove('active');
@@ -434,12 +476,13 @@ document.getElementById('saveBtn').onclick = async () => {
     window.location.href = `/api/invoices/${data.id}/pdf?token=${encodeURIComponent(getToken())}`;
 
     showMsg('Invoice tersimpan. PDF sedang diunduh.', 'success');
-    // Reset form
+    // Reset form & perbarui petunjuk nomor terakhir
     setTimeout(() => {
       tbody.innerHTML = '';
       addRow();
       document.getElementById('invoiceNumber').value = '';
       recalcTotal();
+      updateLastInvoiceHint();
     }, 800);
   } catch (e) {
     showMsg(e.message, 'error');
@@ -464,45 +507,10 @@ async function loadHistory() {
     const historyGrandTotal = document.getElementById('historyGrandTotal');
     const totalTxCount = document.getElementById('totalTxCount');
 
-    // Urutkan riwayat berdasarkan nomor (Cetak Ke-001, Cetak Ke-002, ..., Cetak Ke-011, dst.)
+    // Urutkan riwayat berdasarkan nomor (001, 002, ..., 011, dst.)
     rows.sort((a, b) => String(a.number).localeCompare(String(b.number), 'id', { numeric: true }));
 
     body.innerHTML = '';
 
     // Hitung Grand Total Pemasukan dari seluruh riwayat
-    const totalPemasukan = rows.reduce((sum, r) => sum + (Number(r.total) || 0), 0);
-    historyGrandTotal.textContent = fmt(totalPemasukan);
-    totalTxCount.textContent = `${rows.length} transaksi tersimpan`;
-
-    if (rows.length === 0) { empty.classList.remove('hidden'); return; }
-    empty.classList.add('hidden');
-    for (const r of rows) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>${r.number}</td>
-        <td>${formatTanggalIndo(r.date)}</td>
-        <td>${fmt(r.total)}</td>
-        <td class="actions-cell">
-          <a class="btn-download" href="/api/invoices/${r.id}/pdf?token=${encodeURIComponent(getToken())}">Download PDF</a>
-          <button class="btn-delete" data-id="${r.id}">Hapus</button>
-        </td>
-      `;
-      tr.querySelector('.btn-delete').onclick = async () => {
-        if (!confirm('Hapus invoice ' + r.number + '?')) return;
-        await authFetch('/api/invoices/' + r.id, { method: 'DELETE' });
-        loadHistory();
-      };
-      body.appendChild(tr);
-    }
-  } catch (err) {
-    console.error(err);
-  }
-}
-
-// ========== INIT ==========
-document.getElementById('invoiceDate').valueAsDate = new Date();
-clearToken();
-showLoginScreen();
-</script>
-</body>
-</html>
+    const totalPemasukan = rows.reduce((sum, r) => sum + (Number(r.total) || 0),
