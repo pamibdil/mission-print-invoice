@@ -136,7 +136,7 @@ function formatTanggalIndo(dateStr) {
 // Helper format nomor invoice: ubah awalan INV- menjadi Cetak Ke-
 function formatNomorCetak(numStr) {
   if (!numStr) return 'Cetak Ke-001';
-  return String(numStr).replace(/^INV-/i, 'Cetak Ke-');
+  return String(numStr).replace(/^INV-/i, 'INV-');
 }
 
 // Helper mencari file gambar di folder public / root
