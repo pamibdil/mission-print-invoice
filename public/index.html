@@ -516,7 +516,7 @@ async function loadHistory() {
     for (const r of rows) {
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td>${formatNomorSaja(r.number)}</td>
+        <td>${r.number}</td>
         <td>${formatTanggalIndo(r.date)}</td>
         <td>${fmt(r.total)}</td>
         <td class="actions-cell">
